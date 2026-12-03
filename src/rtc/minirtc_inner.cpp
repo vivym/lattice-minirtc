@@ -163,6 +163,18 @@ int MiniRtcJoinConnection(MiniRtcPeerPtr* peer_ptr,
   return ret;
 }
 
+int MiniRtcSetJoinExtraFields(MiniRtcPeerPtr* peer, const char* json_object) {
+  if (!peer || !peer->peer_connection || !json_object) {
+    LOG_ERROR("Peer connection not created or join extra fields is null");
+    return -1;
+  }
+  try {
+    return peer->peer_connection->SetJoinExtraFields(json_object);
+  } catch (...) {
+    return -1;
+  }
+}
+
 int MiniRtcUpdateConnectionSettings(MiniRtcPeerPtr* peer_ptr,
                                     bool hardware_acceleration,
                                     bool av1_encoding,

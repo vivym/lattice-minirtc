@@ -14,6 +14,7 @@
 #include "common.h"
 #include "ice_utils.h"
 #include "join_failure.h"
+#include "join_extra_fields.h"
 #include "log.h"
 #include "nlohmann/json.hpp"
 #include "signal_server_address.h"
@@ -556,6 +557,16 @@ int PeerConnection::SendJoinRequestLocked(
   }
   remote_transmission_id_ = transmission_id;
 
+  // Join extra fields are single-use: they extend this join_transmission only.
+  // A malformed stored payload is logged and ignored, but still consumed so it
+  // can never leak into a later join.
+  if (!join_extra_fields_.empty()) {
+    std::string merge_error;
+    if (!join_extra::MergeInto(&message, join_extra_fields_, &merge_error)) {
+      LOG_WARN("Ignoring join extra fields: [{}]", merge_error);
+    }
+  }
+
   if (ws_transport_) {
     ws_transport_->Send(message.dump());
     if (join_delivery_enabled_) ws_transport_->VerifyConnection();
@@ -566,6 +577,8 @@ int PeerConnection::SendJoinRequestLocked(
     LOG_DEBUG("[{}] Join transmission [{}]", user_id_,
               transmission_id.substr(0, transmission_id.find('@')));
   }
+
+  join_extra_fields_.clear();
 
   return 0;
 }
@@ -595,6 +608,20 @@ int PeerConnection::Join(const std::string& transmission_id) {
   LOG_ERROR("Signal server not connected, status = [{}]",
             SignalStatusToString(signal_status_));
   return -1;
+}
+
+int PeerConnection::SetJoinExtraFields(const char* json_object) {
+  // Parse and validate outside the lock; only the hand-off is serialized with
+  // Join/SendJoinRequestLocked.
+  std::string normalized;
+  const int result = join_extra::NormalizeCString(json_object, &normalized);
+  if (result != join_extra::kOk) {
+    LOG_WARN("Rejected join extra fields, error code [{}]", result);
+    return result;
+  }
+  std::lock_guard<std::mutex> lock(signal_status_mutex_);
+  join_extra_fields_.swap(normalized);
+  return join_extra::kOk;
 }
 
 int PeerConnection::Leave(const std::string& transmission_id) {

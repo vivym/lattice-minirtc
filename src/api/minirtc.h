@@ -765,8 +765,36 @@ MINIRTC_API void MiniRtcDestroyPeer(MiniRtcPeerPtr** peer_ptr);
  * Register streams before joining. During signaling connection/reconnection,
  * one pending join is retained; a newer request replaces it. Wait for MiniRtcConnectionConnected
  * through MiniRtcOnConnectionStatus before sending media or application data.
+ * Use MiniRtcSetJoinExtraFields to attach single-use extension rows (for example
+ * proof-of-possession fields) to that request.
  */
 MINIRTC_API int MiniRtcJoinConnection(MiniRtcPeerPtr* peer_ptr, const char* transmission_id);
+
+/**
+ * @brief Attach single-use top-level fields to the next join request.
+ * @param peer_ptr Live handle created by MiniRtcCreatePeer; not null.
+ * @param json_object Non-null, NUL-terminated UTF-8 JSON object of at most
+ * 8192 bytes. The payload is copied during this call.
+ * @return 0 on success; -1 for an invalid peer or null argument; -2 when the
+ * payload is empty, oversized, not valid JSON, or not a JSON object; -3 when it
+ * contains protocol-owned keys ("type", "user_id", "transmission_id",
+ * "request_id") or would otherwise rewrite the join_transmission envelope.
+ *
+ * The object's rows are merged into the top level of the join_transmission
+ * request that the next MiniRtcJoinConnection emits, including a request already
+ * queued while signaling connects or reconnects. Same-name application-level
+ * rows are overwritten; protocol-owned keys are never. The value is cleared once
+ * that request is built, so later joins do not carry it. A failed call leaves
+ * the previously configured value unchanged; an empty object ("{}") installs no
+ * rows and can be used to discard a value queued but not yet consumed.
+ *
+ * CrossDesk proof-of-possession joins use this to add ticket/cnf_sig/cnf_ts;
+ * the signaling service decides which top-level extension fields it accepts.
+ * This call does not change the join state machine or the base wire format.
+ * Call it before MiniRtcJoinConnection. It is thread-safe, but racing a call
+ * against a join leaves unspecified whether that join carries the value.
+ */
+MINIRTC_API int MiniRtcSetJoinExtraFields(MiniRtcPeerPtr* peer, const char* json_object);
 
 /**
  * @brief Request session leave or cancel a pending join.

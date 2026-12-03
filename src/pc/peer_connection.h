@@ -106,6 +106,9 @@ class PeerConnection {
                                std::optional<bool> desktop_realtime_rate_control = std::nullopt);
 
   int Join(const std::string& transmission_id);
+  // Installs the single-use rows merged into the next join_transmission
+  // request (see MiniRtcSetJoinExtraFields). signal_status_mutex_.
+  int SetJoinExtraFields(const char* json_object);
 
   int Leave(const std::string& transmission_id);
   int DisconnectPeer(const std::string& transmission_id,
@@ -259,6 +262,9 @@ class PeerConnection {
   MiniRtcSignalStatus signal_status_ = MiniRtcSignalStatus::MiniRtcSignalClosed;
   std::mutex signal_status_mutex_;
   std::optional<std::string> pending_join_transmission_id_;
+  // Single-use join_transmission rows (for example PoP credentials) consumed by
+  // SendJoinRequestLocked. signal_status_mutex_.
+  std::string join_extra_fields_;
   bool join_delivery_enabled_ = false;  // signal_status_mutex_
   uint64_t join_sequence_ = 0;
   struct JoinAttempt {

@@ -530,7 +530,8 @@ typedef struct {
   /// INI path; relative paths use the process working dir.
   char cfg_path[256];
 
-  /// Signaling host with optional path, or wss/https URL. WSS uses system trust.
+  /// Signaling host with optional path, or wss/https URL. WSS verifies the
+  /// platform trust store plus any CA bundle added by MiniRtcSetTlsOptions.
   /// An explicit URL port overrides signal_server_port.
   char signal_server_ip[256];
   /// WSS port; no automatic default in direct mode.
@@ -721,6 +722,35 @@ MINIRTC_API MiniRtcPeerPtr* MiniRtcCreatePeerWithLogDirectory(
 /// Create with an explicit video preference in direct settings mode.
 MINIRTC_API MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(
     const MiniRtcParams* params, const char* log_directory, MiniRtcVideoCodec codec);
+
+/**
+ * @brief Configure TLS verification for this peer's signaling WSS connection.
+ * @param peer Live handle created by MiniRtcCreatePeer; not null.
+ * @param ca_file Optional path to a PEM file with one or more CA certificates.
+ * The certificates are appended to the platform trust store used for the WSS
+ * handshake; the platform store keeps working. Null or empty keeps the platform
+ * trust store only. If the file cannot be loaded the peer fails closed: the
+ * signaling connection reports MiniRtcSignalTlsCertError instead of silently
+ * trusting the platform store.
+ * @param server_name Optional hostname or IP address required in the server
+ * certificate (DNS or IP subjectAltName). Null or empty verifies the host taken
+ * from the dialed signaling URL. The TLS SNI value continues to follow the
+ * dialed host. Values are copied during this call; the limit is 255 bytes.
+ * @param insecure_skip_verify Non-zero disables certificate-chain and hostname
+ * verification for this peer's signaling connection. LAB ONLY: a warning is
+ * logged and the peer reports the switch at initialization; never enable it in
+ * production.
+ * @return 0 on success; -1 for a null peer, an oversized/invalid option, an
+ * allocation failure, or a call made after MiniRtcInit already started the WSS
+ * connection.
+ *
+ * Call after MiniRtcCreatePeer and before MiniRtcInit: the signaling connection
+ * starts during MiniRtcInit. Verification applies to every later reconnection.
+ * Direct IP sessions (MiniRtcInitDirectPeer) do not use this configuration.
+ */
+MINIRTC_API int MiniRtcSetTlsOptions(MiniRtcPeerPtr* peer, const char* ca_file,
+                                     const char* server_name,
+                                     int insecure_skip_verify);
 
 /**
  * @brief Read configuration and start asynchronous signaling/login.

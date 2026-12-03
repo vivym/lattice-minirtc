@@ -5,10 +5,12 @@
 #include <TargetConditionals.h>
 #endif
 
-#include <chrono>
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <exception>
 #include <regex>
+#include <utility>
 
 #include "INIReader.h"
 #include "common.h"
@@ -436,7 +438,24 @@ int PeerConnection::Init(PeerConnectionParams params) {
   };
 
   clock_ = std::make_shared<SystemClock>();
-  ws_transport_ = std::make_shared<WsClient>(on_receive_ws_msg_, on_ws_status_);
+  ws_tls::VerifyOptions tls_options;
+  {
+    std::lock_guard<std::mutex> lock(tls_options_mutex_);
+    tls_options = tls_options_;
+  }
+  if (tls_options.insecure_skip_verify) {
+    LOG_WARN(
+        "Signaling TLS certificate and hostname verification are disabled by "
+        "configuration (insecure skip verify)");
+  } else {
+    LOG_INFO("Signaling TLS verification enabled (CA bundle [{}], hostname [{}])",
+             tls_options.ca_file.empty() ? "<platform trust store>"
+                                         : tls_options.ca_file,
+             tls_options.server_name.empty() ? "<dialed host>"
+                                             : tls_options.server_name);
+  }
+  ws_transport_ = std::make_shared<WsClient>(on_receive_ws_msg_, on_ws_status_,
+                                             std::move(tls_options));
   signal_sender_ = std::make_shared<CallbackSignalSender>(
       [ws = ws_transport_](const std::string& message) {
         if (ws->GetStatus() != WsStatus::WsOpened) return -1;
@@ -622,6 +641,40 @@ int PeerConnection::SetJoinExtraFields(const char* json_object) {
   std::lock_guard<std::mutex> lock(signal_status_mutex_);
   join_extra_fields_.swap(normalized);
   return join_extra::kOk;
+}
+
+int PeerConnection::SetTlsOptions(const char* ca_file, const char* server_name,
+                                  bool insecure_skip_verify) {
+  const std::string ca = ca_file != nullptr ? ca_file : "";
+  const std::string name = server_name != nullptr ? server_name : "";
+  // Reject control characters and oversized values so a deployment mistake
+  // fails at configuration time instead of inside the TLS handshake.
+  const auto has_control = [](const std::string& value) {
+    return std::any_of(value.begin(), value.end(), [](unsigned char c) {
+      return c < 0x20 || c == 0x7f;
+    });
+  };
+  if (ca.size() > ws_tls::kMaxTlsPathLength || has_control(ca)) {
+    LOG_ERROR("Rejected signaling TLS CA bundle path: {} bytes, limit {}",
+              ca.size(), ws_tls::kMaxTlsPathLength);
+    return -1;
+  }
+  if (name.size() > ws_tls::kMaxHostnameLength || has_control(name)) {
+    LOG_ERROR("Rejected signaling TLS server name: {} bytes, limit {}",
+              name.size(), ws_tls::kMaxHostnameLength);
+    return -1;
+  }
+  std::lock_guard<std::mutex> lock(tls_options_mutex_);
+  if (inited_) {
+    LOG_ERROR(
+        "Signaling TLS options must be set before MiniRtcInit starts the WSS "
+        "connection");
+    return -1;
+  }
+  tls_options_.ca_file = ca;
+  tls_options_.server_name = name;
+  tls_options_.insecure_skip_verify = insecure_skip_verify;
+  return 0;
 }
 
 int PeerConnection::Leave(const std::string& transmission_id) {

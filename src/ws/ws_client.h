@@ -21,6 +21,7 @@
 #include "websocketpp/client.hpp"
 #include "websocketpp/common/memory.hpp"
 #include "websocketpp/config/asio_client.hpp"
+#include "ws_tls_verify.h"
 #ifndef NDEBUG
 #include "ws_connection_diagnostics.h"
 #endif
@@ -52,8 +53,12 @@ namespace minirtc {
 
 class WsClient : public std::enable_shared_from_this<WsClient> {
  public:
+  // |tls_options| select the CA bundle, expected hostname and (lab only)
+  // insecure switch used by every TLS handshake this client starts. They are
+  // copied; see MiniRtcSetTlsOptions.
   WsClient(std::function<void(const std::string&)> on_receive_msg_cb,
-           std::function<void(WsStatus)> on_ws_status_cb);
+           std::function<void(WsStatus)> on_ws_status_cb,
+           ws_tls::VerifyOptions tls_options = {});
 
   ~WsClient();
 
@@ -107,7 +112,10 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
   static bool VerifyTlsWithSystemTrust(X509_STORE_CTX* store_ctx,
                                        const std::string& uri);
 
-  static bool LogTlsVerificationError(X509_STORE_CTX* store_ctx);
+  // Logs the current X509 verification failure. |expected_host| is included,
+  // with the certificate names, for actionable hostname-mismatch diagnostics.
+  static bool LogTlsVerificationError(X509_STORE_CTX* store_ctx,
+                                      const std::string& expected_host);
 
   using Clock = std::chrono::steady_clock;
   struct Callback {
@@ -179,6 +187,13 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
   std::mutex shutdown_mtx_;
 
   std::string uri_;
+  // Signaling TLS verification (MiniRtcSetTlsOptions). tls_expected_host_ is
+  // resolved from tls_options_ and the dialed URI for each connection.
+  ws_tls::VerifyOptions tls_options_;
+  std::string tls_expected_host_;
+  // Actionable TLS setup failure (for example a rejected CA bundle) surfaced
+  // through the transport failure handler.
+  std::string tls_init_error_;
   std::shared_ptr<CallbackQueue> callbacks_ = std::make_shared<CallbackQueue>();
   std::thread callback_thread_;
   std::atomic<int64_t> callback_queue_ms_{0}, callback_execution_ms_{0};

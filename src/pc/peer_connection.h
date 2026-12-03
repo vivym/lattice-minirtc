@@ -109,6 +109,11 @@ class PeerConnection {
   // Installs the single-use rows merged into the next join_transmission
   // request (see MiniRtcSetJoinExtraFields). signal_status_mutex_.
   int SetJoinExtraFields(const char* json_object);
+  // Signaling TLS verification consumed by Init() (MiniRtcSetTlsOptions). Null
+  // optional arguments are treated as "not configured". Must be called before
+  // Init starts the WSS connection; returns -1 after that.
+  int SetTlsOptions(const char* ca_file, const char* server_name,
+                    bool insecure_skip_verify);
 
   int Leave(const std::string& transmission_id);
   int DisconnectPeer(const std::string& transmission_id,
@@ -265,6 +270,10 @@ class PeerConnection {
   // Single-use join_transmission rows (for example PoP credentials) consumed by
   // SendJoinRequestLocked. signal_status_mutex_.
   std::string join_extra_fields_;
+  // Signaling TLS verification for the WSS client created by Init().
+  // tls_options_mutex_.
+  std::mutex tls_options_mutex_;
+  ws_tls::VerifyOptions tls_options_;
   bool join_delivery_enabled_ = false;  // signal_status_mutex_
   uint64_t join_sequence_ = 0;
   struct JoinAttempt {

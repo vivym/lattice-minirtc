@@ -414,11 +414,16 @@ bool LoadMacSystemAnchorCertificates(SSL_CTX* ssl_ctx) {
 #endif
 #endif
 
-bool IsTrustError(int error) {
+// Errors that mean the endpoint identity is not authenticated: an untrusted
+// chain or a certificate that does not cover the configured hostname. Both must
+// surface as WsTlsCertError so the application can show an actionable status.
+bool IsCertificateAuthenticationError(int error) {
   return error == X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN ||
          error == X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT ||
          error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
-         error == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE;
+         error == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE ||
+         error == X509_V_ERR_HOSTNAME_MISMATCH ||
+         error == X509_V_ERR_IP_ADDRESS_MISMATCH;
 }
 
 }  // namespace
@@ -518,7 +523,8 @@ bool WsClient::VerifyTlsWithSystemTrust(X509_STORE_CTX* store_ctx,
 #endif
 }
 
-bool WsClient::LogTlsVerificationError(X509_STORE_CTX* store_ctx) {
+bool WsClient::LogTlsVerificationError(X509_STORE_CTX* store_ctx,
+                                       const std::string& expected_host) {
   if (!store_ctx) {
     LOG_ERROR("TLS certificate verify failed: no certificate store context");
     return false;
@@ -526,10 +532,28 @@ bool WsClient::LogTlsVerificationError(X509_STORE_CTX* store_ctx) {
 
   const int error = X509_STORE_CTX_get_error(store_ctx);
   const char* message = X509_verify_cert_error_string(error);
-  LOG_ERROR("TLS certificate verify failed: {} (err={}, depth={})",
+  LOG_ERROR("TLS certificate verify failed: {} (err={}, depth={}, host={})",
             message ? message : "unknown", error,
-            X509_STORE_CTX_get_error_depth(store_ctx));
-  return IsTrustError(error);
+            X509_STORE_CTX_get_error_depth(store_ctx),
+            expected_host.empty() ? "<none>" : expected_host);
+  if (error == X509_V_ERR_HOSTNAME_MISMATCH ||
+      error == X509_V_ERR_IP_ADDRESS_MISMATCH) {
+    LOG_ERROR(
+        "TLS hostname verification hint: the signaling server must present a "
+        "certificate whose DNS/IP subjectAltName covers [{}]; reissue the "
+        "certificate for the dialed name or configure the expected TLS "
+        "hostname explicitly",
+        expected_host.empty() ? "<none>" : expected_host);
+  } else if (error == X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN ||
+             error == X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT ||
+             error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
+             error == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE) {
+    LOG_ERROR(
+        "TLS trust hint: the signing CA is not trusted by the platform store; "
+        "install the internal root CA or point the signaling TLS CA bundle at "
+        "it");
+  }
+  return IsCertificateAuthenticationError(error);
 }
 
 }  // namespace minirtc

@@ -175,6 +175,20 @@ int MiniRtcSetJoinExtraFields(MiniRtcPeerPtr* peer, const char* json_object) {
   }
 }
 
+int MiniRtcSetTlsOptions(MiniRtcPeerPtr* peer, const char* ca_file,
+                         const char* server_name, int insecure_skip_verify) {
+  if (!peer || !peer->peer_connection) {
+    LOG_ERROR("Peer connection not created or TLS options are unavailable");
+    return -1;
+  }
+  try {
+    return peer->peer_connection->SetTlsOptions(
+        ca_file, server_name, insecure_skip_verify != 0);
+  } catch (...) {
+    return -1;
+  }
+}
+
 int MiniRtcUpdateConnectionSettings(MiniRtcPeerPtr* peer_ptr,
                                     bool hardware_acceleration,
                                     bool av1_encoding,

@@ -5,6 +5,7 @@
 #include <iostream>
 #include <random>
 #include <thread>
+#include <utility>
 #include <vector>
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -24,12 +25,15 @@ std::atomic<uint64_t> next_diagnostic_id{0};
 #endif
 
 WsClient::WsClient(std::function<void(const std::string&)> on_receive_msg_cb,
-                   std::function<void(WsStatus)> on_ws_status_cb)
+                   std::function<void(WsStatus)> on_ws_status_cb,
+                   ws_tls::VerifyOptions tls_options)
     :
 #ifndef NDEBUG
       diagnostic_id_(++next_diagnostic_id),
 #endif
-      on_receive_msg_(on_receive_msg_cb), on_ws_status_(on_ws_status_cb) {}
+      on_receive_msg_(on_receive_msg_cb),
+      on_ws_status_(on_ws_status_cb),
+      tls_options_(std::move(tls_options)) {}
 
 namespace {
 thread_local const WsClient* active_callback_client = nullptr;
@@ -465,6 +469,25 @@ int WsClient::Connect(const std::string& uri) {
 
   StartCallbacks();
   tls_failure_count_ = 0;
+  tls_init_error_.clear();
+  tls_expected_host_.clear();
+  if (!tls_options_.insecure_skip_verify) {
+    try {
+      // The default identity is the host actually dialed, so an IP address or
+      // an explicit wss:// URL keeps working without extra configuration.
+      tls_expected_host_ = ws_tls::ResolveExpectedHost(
+          tls_options_, websocketpp::uri(uri).get_host());
+    } catch (const std::exception& e) {
+      LOG_WARN("Cannot parse the signaling server URI for TLS verification: {}",
+               e.what());
+    }
+    if (tls_expected_host_.empty()) {
+      LOG_ERROR(
+          "Signaling TLS hostname verification is enabled but no expected "
+          "hostname could be derived from [{}]; set a server name",
+          uri);
+    }
+  }
 #ifndef NDEBUG
   const auto diagnostics = std::make_shared<WsConnectionDiagnostics>(
       diagnostic_id_, ++diagnostic_attempt_);
@@ -795,10 +818,37 @@ ssl_context_ptr WsClient::OnTlsInit(websocketpp::connection_hdl) {
     ctx->set_options(
         asio::ssl::context::default_workarounds | asio::ssl::context::no_sslv2 |
         asio::ssl::context::no_sslv3 | asio::ssl::context::single_dh_use);
+    if (tls_options_.insecure_skip_verify) {
+      // Lab-only escape hatch: make the disabled authentication explicit in
+      // both logs and configuration. Never enabled by default.
+      LOG_WARN(
+          "Signaling TLS verification is DISABLED (insecure skip verify): the "
+          "server certificate chain and hostname are not authenticated; use "
+          "only on an isolated test network");
+      ctx->set_verify_mode(asio::ssl::verify_none);
+      return ctx;
+    }
+
     ctx->set_verify_mode(asio::ssl::verify_peer |
                          asio::ssl::verify_fail_if_no_peer_cert);
 
+    // Platform trust first, then the deployment CA bundle on top of it. A
+    // broken bundle must fail closed instead of silently falling back to the
+    // platform store.
     LoadTlsSystemRootCertificates(ctx->native_handle());
+    if (!tls_options_.ca_file.empty()) {
+      std::string load_error;
+      if (!ws_tls::LoadCustomCaBundle(ctx->native_handle(),
+                                      tls_options_.ca_file, &load_error)) {
+        tls_init_error_ = load_error;
+        LOG_ERROR("Signaling TLS setup failed: {}", tls_init_error_);
+        tls_failure_count_++;
+        return nullptr;
+      }
+      LOG_INFO("Signaling TLS: appended CA bundle [{}] to the platform trust "
+               "store",
+               tls_options_.ca_file);
+    }
 
     std::weak_ptr<WsClient> weak_self = shared_from_this();
     ctx->set_verify_callback(
@@ -809,43 +859,65 @@ ssl_context_ptr WsClient::OnTlsInit(websocketpp::connection_hdl) {
           return false;
         });
   } catch (std::exception& e) {
-    LOG_ERROR("TLS init error: {}", e.what());
+    tls_init_error_ = std::string("TLS initialization error: ") + e.what();
+    LOG_ERROR("Signaling TLS setup failed: {}", tls_init_error_);
+    tls_failure_count_++;
+    return nullptr;
   }
   return ctx;
 }
 
 bool WsClient::OnTlsVerify(bool preverified,
                            websocketpp::lib::asio::ssl::verify_context& ctx) {
-  if (!preverified &&
-      VerifyTlsWithSystemTrust(ctx.native_handle(), uri_)) {
+  X509_STORE_CTX* store = ctx.native_handle();
+  if (tls_options_.insecure_skip_verify) {
     tls_failure_count_ = 0;
     return true;
   }
 
-#if defined(__ANDROID__)
-  // A valid CA chain alone does not authenticate the configured endpoint.
-  // Verify DNS names and IP SANs using the same host used by WebSocket SNI.
-  if (preverified &&
-      !websocketpp::lib::asio::ssl::host_name_verification(
-          websocketpp::uri(uri_).get_host())(preverified, ctx)) {
-    X509_STORE_CTX_set_error(ctx.native_handle(), X509_V_ERR_HOSTNAME_MISMATCH);
-    preverified = false;
+  bool accepted = preverified;
+  if (!accepted && VerifyTlsWithSystemTrust(store, uri_)) {
+    // iOS/Android evaluate the chain with the platform security framework.
+    accepted = true;
   }
-#endif
-  if (!preverified) {
-#if defined(__ANDROID__)
-    LogTlsVerificationError(ctx.native_handle());
-    SetStatus(WsTlsCertError);
-#else
-    if (LogTlsVerificationError(ctx.native_handle())) {
+
+  // A valid CA chain alone does not authenticate the configured endpoint: the
+  // certificate must also cover the expected hostname (DNS SAN or IP SAN).
+  if (accepted) {
+    const int depth = X509_STORE_CTX_get_error_depth(store);
+    if (depth == 0) {
+      X509* certificate = X509_STORE_CTX_get_current_cert(store);
+      if (tls_expected_host_.empty()) {
+        // Fail closed: verification is required but no identity is known.
+        X509_STORE_CTX_set_error(store, X509_V_ERR_HOSTNAME_MISMATCH);
+        LOG_ERROR(
+            "Signaling TLS hostname verification failed: no expected hostname "
+            "is configured for server [{}]",
+            uri_);
+        accepted = false;
+      } else if (!ws_tls::HostnameMatches(certificate, tls_expected_host_)) {
+        X509_STORE_CTX_set_error(store, X509_V_ERR_HOSTNAME_MISMATCH);
+        LOG_ERROR(
+            "Signaling TLS hostname mismatch: expected [{}], certificate "
+            "names [{}]",
+            tls_expected_host_, ws_tls::CertificateNames(certificate));
+        accepted = false;
+      }
+    }
+  }
+
+  if (!accepted) {
+    if (LogTlsVerificationError(store, tls_expected_host_)) {
+      SetStatus(WsTlsCertError);
+    } else if (X509_STORE_CTX_get_error(store) ==
+               X509_V_ERR_HOSTNAME_MISMATCH) {
       SetStatus(WsTlsCertError);
     }
-#endif
     tls_failure_count_++;
   } else {
     tls_failure_count_ = 0;
   }
-  return preverified;
+  return accepted;
 }
 
 void WsClient::OnOpen(client* c, websocketpp::connection_hdl hdl) {
@@ -898,6 +970,22 @@ void WsClient::OnFail(client* c, websocketpp::connection_hdl hdl) {
            ec.category().name(), ec.value(), transport_error.category().name(),
            transport_error.value(), certificate_failed);
 #endif
+  if (!tls_init_error_.empty()) {
+    // The TLS context itself could not be configured (for example a rejected
+    // CA bundle). Report the actionable reason instead of the generic
+    // WebSocket++ transport error and retry with backoff like other TLS
+    // failures.
+    LOG_ERROR("Signaling TLS setup failed on the last connection attempt: {}",
+              tls_init_error_);
+    if (GetStatus() != WsTlsCertError) {
+      SetStatus(WsTlsCertError);
+    }
+    if (!shutdown_) {
+      ScheduleReconnect(false);
+    }
+    return;
+  }
+
   bool is_tls_error = certificate_failed;
   if (con) {
     std::string ec_msg = error_msg;

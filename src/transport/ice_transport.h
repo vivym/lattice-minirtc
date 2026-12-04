@@ -8,6 +8,7 @@
 #define _ICE_TRANSPORT_H_
 
 #include <atomic>
+#include <cstdint>
 #include <iostream>
 #include <optional>
 #include <unordered_set>
@@ -111,6 +112,16 @@ class IceTransport {
   int RequestVideoKeyFrame(const std::string& stream_name);
 
   int RequestRemoteVideoKeyFrame(const std::string& stream_name);
+
+  // Queue a key-frame request on the receiving stream's own thread (safe from
+  // any caller thread; the RTCP FIR is emitted by the media pipeline).
+  int PostRequestRemoteVideoKeyFrame(const std::string& stream_name);
+
+  // Downstream key-frame requests (RTCP FIR/PLI) seen for this transport's
+  // outgoing video streams. Monotonic, lock-free, safe to poll from any thread.
+  uint64_t RemoteKeyFrameRequests() const {
+    return remote_keyframe_requests_.load(std::memory_order_relaxed);
+  }
 
   int RequestAllVideoKeyFrames();
   int UpdateVideoBitrateLimit(int max_bitrate_bps);
@@ -297,6 +308,7 @@ class IceTransport {
   DirectIcePolicy direct_policy_;
   std::function<void(MiniRtcDirectError)> direct_error_;
   std::atomic<bool> secure_ready_reported_{false};
+  std::atomic<uint64_t> remote_keyframe_requests_{0};
 
   std::function<void()> first_video_frame_;
   OnReceiveVideo on_receive_video_ = nullptr;

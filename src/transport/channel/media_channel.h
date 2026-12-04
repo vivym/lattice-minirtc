@@ -120,6 +120,10 @@ class MediaChannel {
     LOG_INFO("RequestKeyFrame() default implementation");
   }
 
+  // Thread-safe form of RequestKeyFrame(). Channels that can send RTCP
+  // asynchronously override it to queue the request on their own thread.
+  virtual void PostRequestKeyFrame() { RequestKeyFrame(); }
+
   virtual std::vector<std::unique_ptr<RtpPacket>> GeneratePadding(
       uint32_t payload_size, int64_t padding_time_us) {
     LOG_INFO("GeneratePadding() default implementation");

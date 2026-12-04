@@ -1181,6 +1181,29 @@ int PeerConnection::RequestRemoteVideoKeyFrame(const char* stream_id) {
   return accepted > 0 ? 0 : -1;
 }
 
+int PeerConnection::PostRequestRemoteVideoKeyFrame(const char* stream_id) {
+  std::shared_lock lock(peer_connection_map_mutex_);
+  int accepted = 0;
+  for (auto& peer_connection : peer_connection_map_) {
+    if (peer_connection.second &&
+        peer_connection.second->PostRequestRemoteVideoKeyFrame(stream_id) == 0) {
+      ++accepted;
+    }
+  }
+
+  return accepted > 0 ? 0 : -1;
+}
+
+uint64_t PeerConnection::RemoteVideoKeyFrameRequests() {
+  std::shared_lock lock(peer_connection_map_mutex_);
+  uint64_t total = 0;
+  for (const auto& peer_connection : peer_connection_map_) {
+    if (!peer_connection.second) continue;
+    total += peer_connection.second->RemoteVideoKeyFrameRequests();
+  }
+  return total;
+}
+
 int PeerConnection::SendAudioFrameToPeer(const MiniRtcAudioFrame* audio_frame,
                                          const char* stream_id,
                                          const char* remote_peer_id,

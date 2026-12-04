@@ -879,6 +879,8 @@ bool IceTransport::HandleFir(const RtcpCommonHeader& rtcp_block,
   }
 
   if (ice_transport_controller_) {
+    remote_keyframe_requests_.fetch_add(fir.requests().size(),
+                                        std::memory_order_relaxed);
     for (const auto& request : fir.requests()) {
       ice_transport_controller_->FullIntraRequest(request.ssrc);
     }
@@ -1843,6 +1845,15 @@ int IceTransport::RequestRemoteVideoKeyFrame(const std::string& stream_name) {
   }
 
   return ice_transport_controller_->RequestRemoteVideoKeyFrame(stream_name);
+}
+
+int IceTransport::PostRequestRemoteVideoKeyFrame(
+    const std::string& stream_name) {
+  if (!ice_transport_controller_) {
+    return -1;
+  }
+
+  return ice_transport_controller_->PostRequestRemoteVideoKeyFrame(stream_name);
 }
 
 int IceTransport::UpdateVideoBitrateLimit(int max_bitrate_bps) {

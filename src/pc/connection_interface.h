@@ -116,6 +116,13 @@ class ConnectionInterface {
   }
   // Ask the remote encoder of a received stream for a key frame (PLI).
   virtual int RequestRemoteVideoKeyFrame(const char* stream_id) { return -1; }
+  // Thread-safe variant: queue the PLI on the transport's receive thread.
+  virtual int PostRequestRemoteVideoKeyFrame(const char* stream_id) {
+    return -1;
+  }
+  // Count of downstream key-frame requests (RTCP FIR/PLI) received for this
+  // connection's outgoing video streams; monotonic and safe to poll.
+  virtual uint64_t RemoteVideoKeyFrameRequests() { return 0; }
   virtual int RequestVideoKeyFrame(const char* stream_id) = 0;
   virtual int RequestAllVideoKeyFrames() = 0;
   // Unsupported transports reject optional live settings.

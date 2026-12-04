@@ -38,6 +38,8 @@ class MiniRtcConnection : public ConnectionInterface {
                             int64_t captured_timestamp_us,
                             const char* stream_id) override;
   int RequestRemoteVideoKeyFrame(const char* stream_id) override;
+  int PostRequestRemoteVideoKeyFrame(const char* stream_id) override;
+  uint64_t RemoteVideoKeyFrameRequests() override;
   int RequestVideoKeyFrame(const char* stream_id) override;
   int RequestAllVideoKeyFrames() override;
   int UpdateVideoBitrateLimit(int max_bitrate_bps) override;

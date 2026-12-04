@@ -1269,6 +1269,21 @@ int IceTransportController::RequestRemoteVideoKeyFrame(
   return requested > 0 ? 0 : -1;
 }
 
+int IceTransportController::PostRequestRemoteVideoKeyFrame(
+    const std::string& channel_name) {
+  std::shared_lock lock(stream_receivers_mutex_);
+  int requested = 0;
+  for (auto& entry : stream_receivers_) {
+    if (!entry.second || entry.second->type != StreamType::kVideo) continue;
+    if (!channel_name.empty() && entry.first != channel_name) continue;
+    if (entry.second->transceiver) {
+      entry.second->transceiver->PostRequestKeyFrame();
+      ++requested;
+    }
+  }
+  return requested > 0 ? 0 : -1;
+}
+
 bool IceTransportController::PrepareStartupKeyframe(
     const std::shared_ptr<StreamContext>& context, int64_t frame_bitrate,
     bool* force_keyframe) {

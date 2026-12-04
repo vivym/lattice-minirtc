@@ -97,6 +97,12 @@ class RtpVideoReceiver : public ThreadBase {
 
   void RequestKeyFrame();
 
+  // Queue a hard key-frame request for the receiver thread to send. Safe from
+  // any thread: the RTCP FIR is emitted by this receiver's own Process()/RTCP
+  // thread path instead of by the caller, so callbacks and application threads
+  // never drive RTCP sending concurrently with the media pipeline.
+  void PostRequestKeyFrame();
+
  private:
   void InsertMediaPacket(RtpPacket& packet, bool fec_recovered = false);
   void ProcessH265RtpPacket(RtpPacket& packet);
@@ -236,6 +242,8 @@ class RtpVideoReceiver : public ThreadBase {
   int rtcp_rr_interval_ms_ = 5000;
   int rtcp_scheduler_interval_ms_ = 200;
   std::atomic<bool> keyframe_request_pending_{false};
+  // Set by PostRequestKeyFrame() from external threads; consumed by Process().
+  std::atomic<bool> pending_external_keyframe_request_{false};
   std::atomic<int64_t> keyframe_request_started_ms_{0};
   std::atomic<int64_t> next_keyframe_request_ms_{0};
   // A repaired delta ends its recovery event, but the FIR it already caused

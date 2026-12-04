@@ -107,6 +107,12 @@ void VideoChannelReceive::RequestKeyFrame() {
   }
 }
 
+void VideoChannelReceive::PostRequestKeyFrame() {
+  if (rtp_video_receiver_) {
+    rtp_video_receiver_->PostRequestKeyFrame();
+  }
+}
+
 void VideoChannelReceive::OnRttUpdate(int64_t rtt_ms) {
   if (rtp_video_receiver_) {
     rtp_video_receiver_->OnRttUpdate(rtt_ms);

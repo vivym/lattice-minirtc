@@ -1007,6 +1007,38 @@ MINIRTC_API int MiniRtcSendEncodedVideoFrameToPeer(
 MINIRTC_API int MiniRtcRequestRemoteVideoKeyFrame(MiniRtcPeerPtr* peer_ptr,
                                                   const char* stream_id);
 
+/**
+ * @brief Thread-safe variant of MiniRtcRequestRemoteVideoKeyFrame.
+ *
+ * The request is queued and the RTCP PLI/FIR is emitted by the receiving
+ * transport's own media thread, so callers may invoke this from any thread:
+ * application threads, MiniRtcOnConnectionStatus or other MiniRTC callbacks.
+ * MiniRtcRequestRemoteVideoKeyFrame emits the RTCP packet synchronously on the
+ * caller's thread; use this variant from outside the media pipeline.
+ *
+ * @param stream_id Received video stream name; null or empty selects all
+ * received video streams.
+ * @return 0 when the request was queued, -1 for an invalid peer or no matching
+ * active receive stream. Queuing is not acknowledged; delivery is best effort
+ * and the remote encoder decides when to emit the key frame.
+ */
+MINIRTC_API int MiniRtcPostRequestRemoteVideoKeyFrame(
+    MiniRtcPeerPtr* peer_ptr, const char* stream_id);
+
+/**
+ * @brief Count the downstream key-frame requests (RTCP FIR/PLI) this peer has
+ * received for its outgoing video streams since creation.
+ *
+ * A relaying application that forwards encoded frames and owns no decoder can
+ * poll this counter to propagate a viewer key-frame request toward the source.
+ * Lock-free and safe to call from any thread.
+ *
+ * @param count Receives the monotonic request count.
+ * @return 0 on success, -1 for an invalid peer or null output.
+ */
+MINIRTC_API int MiniRtcGetRemoteVideoKeyFrameRequests(MiniRtcPeerPtr* peer_ptr,
+                                                      uint64_t* count);
+
 /** Apply live outgoing video settings to one connected peer without
  * reconnecting. Returns 0 when applied, -1 for invalid settings, an unknown
  * peer, an unsupported transport, or encoder initialization failure. Continue

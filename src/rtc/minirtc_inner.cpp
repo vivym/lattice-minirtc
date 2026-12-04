@@ -468,6 +468,26 @@ int MiniRtcRequestRemoteVideoKeyFrame(MiniRtcPeerPtr* peer_ptr,
   return peer_ptr->peer_connection->RequestRemoteVideoKeyFrame(stream_id);
 }
 
+int MiniRtcPostRequestRemoteVideoKeyFrame(MiniRtcPeerPtr* peer_ptr,
+                                          const char* stream_id) {
+  if (!peer_ptr || !peer_ptr->peer_connection) {
+    LOG_ERROR("Peer connection not created");
+    return -1;
+  }
+
+  return peer_ptr->peer_connection->PostRequestRemoteVideoKeyFrame(stream_id);
+}
+
+int MiniRtcGetRemoteVideoKeyFrameRequests(MiniRtcPeerPtr* peer_ptr,
+                                          uint64_t* count) {
+  if (!peer_ptr || !peer_ptr->peer_connection || !count) {
+    return -1;
+  }
+
+  *count = peer_ptr->peer_connection->RemoteVideoKeyFrameRequests();
+  return 0;
+}
+
 int MiniRtcSendAudioFrameToPeer(MiniRtcPeerPtr* peer_ptr,
                                 const MiniRtcAudioFrame* audio_frame,
                                 const char* stream_id,

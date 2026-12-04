@@ -140,7 +140,22 @@ int MiniRtcConnection::RequestRemoteVideoKeyFrame(const char* stream_id) {
     return -1;
   }
 
-  return ice_transport_->RequestRemoteVideoKeyFrame(stream_id);
+  // MiniRtcRequestRemoteVideoKeyFrame documents null as "all received video
+  // streams"; converting a null pointer to std::string throws instead.
+  return ice_transport_->RequestRemoteVideoKeyFrame(stream_id ? stream_id : "");
+}
+
+int MiniRtcConnection::PostRequestRemoteVideoKeyFrame(const char* stream_id) {
+  if (!ice_transport_) {
+    return -1;
+  }
+
+  return ice_transport_->PostRequestRemoteVideoKeyFrame(stream_id ? stream_id
+                                                                  : "");
+}
+
+uint64_t MiniRtcConnection::RemoteVideoKeyFrameRequests() {
+  return ice_transport_ ? ice_transport_->RemoteKeyFrameRequests() : 0;
 }
 
 int MiniRtcConnection::RequestVideoKeyFrame(const char* stream_id) {

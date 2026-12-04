@@ -126,6 +126,9 @@ class IceTransportController
                        const std::string& channel_name);
   // Send RTCP PLI for one received video stream (or all when empty).
   int RequestRemoteVideoKeyFrame(const std::string& channel_name);
+  // Queue the RTCP PLI on the receiver thread (thread-safe; safe from any
+  // application thread or MiniRTC callback).
+  int PostRequestRemoteVideoKeyFrame(const std::string& channel_name);
   int SendAudio(const MiniRtcAudioFrame* audio_frame,
                 const std::string& channel_name);
   int SendData(const char* data, size_t size, const std::string& channel_name);

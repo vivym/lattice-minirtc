@@ -1185,6 +1185,14 @@ bool RtpVideoReceiver::Process() {
     return false;
   }
 
+  // An external thread (application, encoded-frame callback or a bridge peer)
+  // asked for a key frame: emit the RTCP request from this receiver thread so
+  // packet/RTCP state stays owned by the media pipeline.
+  if (pending_external_keyframe_request_.exchange(false,
+                                                  std::memory_order_acq_rel)) {
+    SendKeyFrameRequest(true);
+  }
+
   ProcessPendingNacks();
   MaybeLogRecoveryStats();
   MaybeRetryKeyFrameRequest();
@@ -1691,6 +1699,11 @@ bool RtpVideoReceiver::SendKeyFrameRequest(
 
 void RtpVideoReceiver::RequestKeyFrame() {
   SendKeyFrameRequest(true);
+  RequestProcess();
+}
+
+void RtpVideoReceiver::PostRequestKeyFrame() {
+  pending_external_keyframe_request_.store(true, std::memory_order_release);
   RequestProcess();
 }
 

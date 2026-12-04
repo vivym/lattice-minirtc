@@ -106,6 +106,16 @@ class ConnectionInterface {
 
   virtual int SendVideoFrame(const MiniRtcVideoFrame* video_frame,
                              const char* stream_id) = 0;
+  // Forward an already encoded H.264 Annex B access unit without decoding or
+  // re-encoding. Default: unsupported transport.
+  virtual int SendEncodedVideoFrame(const uint8_t* data, size_t size,
+                                    bool is_key_frame,
+                                    int64_t captured_timestamp_us,
+                                    const char* stream_id) {
+    return -1;
+  }
+  // Ask the remote encoder of a received stream for a key frame (PLI).
+  virtual int RequestRemoteVideoKeyFrame(const char* stream_id) { return -1; }
   virtual int RequestVideoKeyFrame(const char* stream_id) = 0;
   virtual int RequestAllVideoKeyFrames() = 0;
   // Unsupported transports reject optional live settings.

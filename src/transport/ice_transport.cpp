@@ -1818,6 +1818,33 @@ int IceTransport::RequestVideoKeyFrame(const std::string& stream_name) {
   return 0;
 }
 
+int IceTransport::SendEncodedVideoFrame(const uint8_t* data, size_t size,
+                                        bool is_key_frame,
+                                        int64_t captured_timestamp_us,
+                                        const std::string& stream_name) {
+  if (!component_state_tracker_.IsUsable()) {
+    const NiceComponentState state = state_.load();
+    LOG_ERROR("Ice is not connected, state = [{}]",
+              nice_component_state_to_string(state));
+    return -2;
+  }
+
+  if (!ice_transport_controller_) {
+    return -1;
+  }
+
+  return ice_transport_controller_->SendEncodedVideo(
+      data, size, is_key_frame, captured_timestamp_us, stream_name);
+}
+
+int IceTransport::RequestRemoteVideoKeyFrame(const std::string& stream_name) {
+  if (!ice_transport_controller_) {
+    return -1;
+  }
+
+  return ice_transport_controller_->RequestRemoteVideoKeyFrame(stream_name);
+}
+
 int IceTransport::UpdateVideoBitrateLimit(int max_bitrate_bps) {
   return ice_transport_controller_ ? ice_transport_controller_->UpdateVideoBitrateLimit(max_bitrate_bps) : -1;
 }

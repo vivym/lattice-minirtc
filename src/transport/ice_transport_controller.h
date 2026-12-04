@@ -119,6 +119,13 @@ class IceTransportController
 
   int SendVideo(const MiniRtcVideoFrame* video_frame,
                 const std::string& channel_name);
+  // Forward an already encoded H.264 Annex B access unit: depacketized/
+  // repacketized for the negotiated session without decoding or re-encoding.
+  int SendEncodedVideo(const uint8_t* data, size_t size, bool is_key_frame,
+                       int64_t captured_timestamp_us,
+                       const std::string& channel_name);
+  // Send RTCP PLI for one received video stream (or all when empty).
+  int RequestRemoteVideoKeyFrame(const std::string& channel_name);
   int SendAudio(const MiniRtcAudioFrame* audio_frame,
                 const std::string& channel_name);
   int SendData(const char* data, size_t size, const std::string& channel_name);

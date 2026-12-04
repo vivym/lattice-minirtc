@@ -1204,6 +1204,71 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
   return 0;
 }
 
+int IceTransportController::SendEncodedVideo(const uint8_t* data, size_t size,
+                                             bool is_key_frame,
+                                             int64_t captured_timestamp_us,
+                                             const std::string& channel_name) {
+  if (!is_running_.load()) {
+    return -1;
+  }
+  if (!data || size == 0) {
+    return -1;
+  }
+  // Match the NV12 path: do not queue media while ICE/DTLS is not ready.
+  if (!media_transport_ready_.load()) {
+    return 0;
+  }
+
+  EncodedFrame encoded_frame(data, size);
+  encoded_frame.SetFrameType(is_key_frame ? VideoFrameType::kVideoFrameKey
+                                          : VideoFrameType::kVideoFrameDelta);
+  const int64_t now_us = clock_->CurrentTimeUs();
+  encoded_frame.SetCapturedTimestamp(
+      captured_timestamp_us > 0 ? captured_timestamp_us : now_us);
+  encoded_frame.SetEncodedTimestamp(now_us);
+
+  std::unique_lock lock(stream_senders_mutex_);
+  if (video_send_paused_) {
+    return 0;
+  }
+  auto it = stream_senders_.find(channel_name);
+  if (it == stream_senders_.end() || !it->second) {
+    LOG_ERROR("Failed to find stream sender [{}]", channel_name);
+    return -1;
+  }
+  auto& context = it->second;
+  if (!CheckStreamContext(channel_name, context, StreamType::kVideo)) {
+    return -1;
+  }
+  context->last_active_time = clock_->CurrentTimeMs();
+  uint32_t rtp_timestamp = 0;
+  const int result =
+      context->transceiver->SendVideo(encoded_frame, &rtp_timestamp);
+  if (result < 0) {
+    LOG_WARN("Encoded video enqueue failed: channel={} capture_us={} bytes={}",
+             channel_name, encoded_frame.CapturedTimestamp(),
+             encoded_frame.Size());
+    return -1;
+  }
+
+  return 0;
+}
+
+int IceTransportController::RequestRemoteVideoKeyFrame(
+    const std::string& channel_name) {
+  std::shared_lock lock(stream_receivers_mutex_);
+  int requested = 0;
+  for (auto& entry : stream_receivers_) {
+    if (!entry.second || entry.second->type != StreamType::kVideo) continue;
+    if (!channel_name.empty() && entry.first != channel_name) continue;
+    if (entry.second->transceiver) {
+      entry.second->transceiver->RequestKeyFrame();
+      ++requested;
+    }
+  }
+  return requested > 0 ? 0 : -1;
+}
+
 bool IceTransportController::PrepareStartupKeyframe(
     const std::shared_ptr<StreamContext>& context, int64_t frame_bitrate,
     bool* force_keyframe) {
@@ -2891,6 +2956,14 @@ void IceTransportController::OnReceiveCompleteFrame(
             remote_user_id.size(), channel_name.data(), channel_name.size(),
             user_data) != 0 && transceiver) {
       transceiver->RequestKeyFrame();
+    }
+    // An encoded-only consumer (for example a media relay that forwards the
+    // access unit to another session) needs no decoded pixels. Create no
+    // decoder and skip decoding entirely: this keeps the relay on the
+    // depacketize/repacketize path with no codec CPU or decode latency.
+    if (!on_receive_video && self->on_receive_encoded_video_ &&
+        self->video_codec_type_ == VideoCodecType::H264) {
+      return;
     }
     if (!codec) {
       const bool missed_frames = stream_context->next_codec_attempt_ms != 0;

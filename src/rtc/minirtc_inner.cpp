@@ -422,6 +422,52 @@ int MiniRtcSendVideoFrameToPeer(MiniRtcPeerPtr* peer_ptr,
   return 0;
 }
 
+int MiniRtcSendEncodedVideoFrame(MiniRtcPeerPtr* peer_ptr,
+                                 const uint8_t* data, size_t size,
+                                 bool is_key_frame,
+                                 int64_t captured_timestamp_us,
+                                 const char* stream_id) {
+  if (!peer_ptr || !peer_ptr->peer_connection) {
+    LOG_ERROR("Peer connection not created");
+    return -1;
+  }
+  if (!data || size == 0 || !stream_id) {
+    LOG_ERROR("Invalid encoded video frame");
+    return -1;
+  }
+
+  return peer_ptr->peer_connection->SendEncodedVideoFrame(
+      data, size, is_key_frame, captured_timestamp_us, stream_id);
+}
+
+int MiniRtcSendEncodedVideoFrameToPeer(
+    MiniRtcPeerPtr* peer_ptr, const uint8_t* data, size_t size,
+    bool is_key_frame, int64_t captured_timestamp_us, const char* stream_id,
+    const char* remote_peer_id, size_t remote_peer_id_size) {
+  if (!peer_ptr || !peer_ptr->peer_connection) {
+    LOG_ERROR("Peer connection not created");
+    return -1;
+  }
+  if (!data || size == 0 || !stream_id) {
+    LOG_ERROR("Invalid encoded video frame");
+    return -1;
+  }
+
+  return peer_ptr->peer_connection->SendEncodedVideoFrameToPeer(
+      data, size, is_key_frame, captured_timestamp_us, stream_id,
+      remote_peer_id, remote_peer_id_size);
+}
+
+int MiniRtcRequestRemoteVideoKeyFrame(MiniRtcPeerPtr* peer_ptr,
+                                      const char* stream_id) {
+  if (!peer_ptr || !peer_ptr->peer_connection) {
+    LOG_ERROR("Peer connection not created");
+    return -1;
+  }
+
+  return peer_ptr->peer_connection->RequestRemoteVideoKeyFrame(stream_id);
+}
+
 int MiniRtcSendAudioFrameToPeer(MiniRtcPeerPtr* peer_ptr,
                                 const MiniRtcAudioFrame* audio_frame,
                                 const char* stream_id,

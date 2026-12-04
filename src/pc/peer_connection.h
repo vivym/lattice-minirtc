@@ -147,6 +147,16 @@ class PeerConnection {
   int SendVideoFrameToPeer(const MiniRtcVideoFrame* video_frame,
                            const char* stream_id, const char* remote_peer_id,
                            size_t remote_peer_id_size);
+  int SendEncodedVideoFrame(const uint8_t* data, size_t size,
+                            bool is_key_frame, int64_t captured_timestamp_us,
+                            const char* stream_id);
+  int SendEncodedVideoFrameToPeer(const uint8_t* data, size_t size,
+                                  bool is_key_frame,
+                                  int64_t captured_timestamp_us,
+                                  const char* stream_id,
+                                  const char* remote_peer_id,
+                                  size_t remote_peer_id_size);
+  int RequestRemoteVideoKeyFrame(const char* stream_id);
   int SendAudioFrameToPeer(const MiniRtcAudioFrame* audio_frame,
                            const char* stream_id,
                            const char* remote_peer_id,

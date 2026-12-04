@@ -124,6 +124,25 @@ int MiniRtcConnection::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
   return 0;
 }
 
+int MiniRtcConnection::SendEncodedVideoFrame(
+    const uint8_t* data, size_t size, bool is_key_frame,
+    int64_t captured_timestamp_us, const char* stream_id) {
+  if (!ice_transport_) {
+    return -1;
+  }
+
+  return ice_transport_->SendEncodedVideoFrame(
+      data, size, is_key_frame, captured_timestamp_us, stream_id);
+}
+
+int MiniRtcConnection::RequestRemoteVideoKeyFrame(const char* stream_id) {
+  if (!ice_transport_) {
+    return -1;
+  }
+
+  return ice_transport_->RequestRemoteVideoKeyFrame(stream_id);
+}
+
 int MiniRtcConnection::RequestVideoKeyFrame(const char* stream_id) {
   if (!ice_transport_) {
     return -1;

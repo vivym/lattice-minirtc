@@ -103,7 +103,14 @@ class IceTransport {
   int SendVideoFrame(const MiniRtcVideoFrame* video_frame,
                      const std::string& stream_name);
 
+  int SendEncodedVideoFrame(const uint8_t* data, size_t size,
+                            bool is_key_frame,
+                            int64_t captured_timestamp_us,
+                            const std::string& stream_name);
+
   int RequestVideoKeyFrame(const std::string& stream_name);
+
+  int RequestRemoteVideoKeyFrame(const std::string& stream_name);
 
   int RequestAllVideoKeyFrames();
   int UpdateVideoBitrateLimit(int max_bitrate_bps);

@@ -33,6 +33,11 @@ class MiniRtcConnection : public ConnectionInterface {
 
   int SendVideoFrame(const MiniRtcVideoFrame* video_frame,
                      const char* stream_id) override;
+  int SendEncodedVideoFrame(const uint8_t* data, size_t size,
+                            bool is_key_frame,
+                            int64_t captured_timestamp_us,
+                            const char* stream_id) override;
+  int RequestRemoteVideoKeyFrame(const char* stream_id) override;
   int RequestVideoKeyFrame(const char* stream_id) override;
   int RequestAllVideoKeyFrames() override;
   int UpdateVideoBitrateLimit(int max_bitrate_bps) override;

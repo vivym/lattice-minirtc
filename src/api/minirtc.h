@@ -951,6 +951,62 @@ MINIRTC_API int MiniRtcSendVideoFrameToPeer(MiniRtcPeerPtr* peer_ptr,
     const MiniRtcVideoFrame* video_frame, const char* stream_id, const char* remote_peer_id,
     size_t remote_peer_id_size);
 
+/**
+ * @brief Forward an already encoded H.264 Annex B access unit to all peers.
+ * @param data Non-null complete access unit in Annex B format, exactly as
+ * delivered to MiniRtcOnReceiveEncodedVideo (one or more NAL units, start
+ * codes included; SPS/PPS must be present in the access unit or in a previous
+ * one). H.264 only; AV1/HEVC access units are not accepted.
+ * @param size Byte count; must be greater than zero.
+ * @param is_key_frame Non-zero when the access unit is an IDR/key access unit.
+ * @param captured_timestamp_us Source capture time on the local monotonic clock
+ * (MiniRtcGetSystemTimeMicros scale); zero selects send time. The value is used
+ * only for RTP timestamp spacing and pacing, not for display timing.
+ * @param stream_id Non-null, NUL-terminated name registered by MiniRtcAddVideoStream.
+ * @return -1 for an invalid peer/argument or when the frame cannot be queued;
+ * otherwise 0, even if no peer exists or the transport drops it.
+ *
+ * The frame is depacketized/repacketized for each target session with its own
+ * SSRC, sequence numbers, RTX/FEC and pacing; it is never decoded or
+ * re-encoded. Continuity across access units is the caller's responsibility:
+ * the same access unit must be forwarded exactly once per session, in order,
+ * with matching SPS/PPS. This entry point is intended for media relays that
+ * terminate two sessions locally (for example a desk bridge).
+ */
+MINIRTC_API int MiniRtcSendEncodedVideoFrame(
+    MiniRtcPeerPtr* peer_ptr, const uint8_t* data, size_t size, bool is_key_frame,
+    int64_t captured_timestamp_us, const char* stream_id);
+
+/**
+ * @brief Forward an already encoded H.264 Annex B access unit to one peer.
+ *
+ * Data, timestamp, stream and return-value rules follow
+ * MiniRtcSendEncodedVideoFrame. Remote ID rules follow
+ * MiniRtcSendVideoFrameToPeer.
+ */
+MINIRTC_API int MiniRtcSendEncodedVideoFrameToPeer(
+    MiniRtcPeerPtr* peer_ptr, const uint8_t* data, size_t size, bool is_key_frame,
+    int64_t captured_timestamp_us, const char* stream_id, const char* remote_peer_id,
+    size_t remote_peer_id_size);
+
+/**
+ * @brief Request a fresh key frame from the remote encoder of one received
+ * video stream (RTCP PLI) without decoding.
+ *
+ * With the stock API a received-stream key-frame request can only be expressed
+ * by returning non-zero from MiniRtcOnReceiveEncodedVideo, which also requires
+ * decoding. A relaying application that forwards encoded frames and drops the
+ * decoder needs this entry point to propagate a downstream key-frame request
+ * (for example a viewer PLI) toward the source.
+ *
+ * @param stream_id Non-null, NUL-terminated received video stream name; null or
+ * empty selects all received video streams.
+ * @return 0 when a request was sent, -1 for an invalid peer or no matching
+ * active receive stream. Requests are not acknowledged or rate-limited here.
+ */
+MINIRTC_API int MiniRtcRequestRemoteVideoKeyFrame(MiniRtcPeerPtr* peer_ptr,
+                                                  const char* stream_id);
+
 /** Apply live outgoing video settings to one connected peer without
  * reconnecting. Returns 0 when applied, -1 for invalid settings, an unknown
  * peer, an unsupported transport, or encoder initialization failure. Continue

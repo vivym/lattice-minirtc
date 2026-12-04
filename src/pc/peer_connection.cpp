@@ -1135,6 +1135,52 @@ int PeerConnection::SendVideoFrameToPeer(const MiniRtcVideoFrame* video_frame,
   return 0;
 }
 
+int PeerConnection::SendEncodedVideoFrame(const uint8_t* data, size_t size,
+                                          bool is_key_frame,
+                                          int64_t captured_timestamp_us,
+                                          const char* stream_id) {
+  std::shared_lock lock(peer_connection_map_mutex_);
+  int accepted = 0;
+  for (auto& peer_connection : peer_connection_map_) {
+    if (peer_connection.second &&
+        peer_connection.second->SendEncodedVideoFrame(
+            data, size, is_key_frame, captured_timestamp_us, stream_id) == 0) {
+      ++accepted;
+    }
+  }
+
+  return accepted > 0 ? 0 : -1;
+}
+
+int PeerConnection::SendEncodedVideoFrameToPeer(
+    const uint8_t* data, size_t size, bool is_key_frame,
+    int64_t captured_timestamp_us, const char* stream_id,
+    const char* remote_peer_id, size_t remote_peer_id_size) {
+  std::shared_lock lock(peer_connection_map_mutex_);
+  auto it = peer_connection_map_.find(
+      std::string(remote_peer_id, remote_peer_id_size));
+  if (it == peer_connection_map_.end() || !it->second) {
+    LOG_WARN("SendEncodedVideoFrame failed, remote peer not found");
+    return -1;
+  }
+
+  return it->second->SendEncodedVideoFrame(data, size, is_key_frame,
+                                           captured_timestamp_us, stream_id);
+}
+
+int PeerConnection::RequestRemoteVideoKeyFrame(const char* stream_id) {
+  std::shared_lock lock(peer_connection_map_mutex_);
+  int accepted = 0;
+  for (auto& peer_connection : peer_connection_map_) {
+    if (peer_connection.second &&
+        peer_connection.second->RequestRemoteVideoKeyFrame(stream_id) == 0) {
+      ++accepted;
+    }
+  }
+
+  return accepted > 0 ? 0 : -1;
+}
+
 int PeerConnection::SendAudioFrameToPeer(const MiniRtcAudioFrame* audio_frame,
                                          const char* stream_id,
                                          const char* remote_peer_id,
